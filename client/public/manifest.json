@@ -1,0 +1,10 @@
+{
+  "name": "வாகனம் AI (Vahanam AI)",
+  "short_name": "வாகனம் AI",
+  "description": "ஓட்டுனர் மற்றும் உரிமையாளருக்கான எளிய, அதிநவீன ஸ்மார்ட் வாகன செயலி",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#2563eb",
+  "orientation": "portrait"
+}
