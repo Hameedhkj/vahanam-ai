@@ -34,6 +34,7 @@ export default function App() {
   const [loggedDriverId, setLoggedDriverId] = useState(1);
   const [showLogin, setShowLogin] = useState(true);
   const [loginRole, setLoginRole] = useState('driver');
+  const [loginPhone, setLoginPhone] = useState('9876543210');
   const [loginPin, setLoginPin] = useState('');
   const [loginError, setLoginError] = useState('');
 
@@ -162,7 +163,7 @@ export default function App() {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: loginRole, pin: loginPin })
+        body: JSON.stringify({ role: loginRole, phone: loginPhone, pin: loginPin })
       },
       () => {
         if (loginRole === 'owner') {
@@ -170,8 +171,8 @@ export default function App() {
             ? { ok: true }
             : { ok: false, error: 'தவறான PIN (உரிமையாளர்: 9999)' };
         }
-        const matched = data.drivers.find((d) => d.pin === loginPin || !loginPin);
-        return matched ? { ok: true, driver: matched } : { ok: false, error: 'தவறான PIN (ஓட்டுனர்: 1111)' };
+        const matched = data.drivers.find((d) => (!loginPhone || d.phone === loginPhone.trim()) && (!loginPin || d.pin === loginPin.trim()));
+        return matched ? { ok: true, driver: matched } : { ok: false, error: 'தவறான மொபைல் எண் அல்லது PIN (9876543210 / 1111)' };
       }
     );
 
@@ -498,7 +499,7 @@ export default function App() {
           <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
-              onClick={() => { setLoginRole('driver'); setLoginError(''); }}
+              onClick={() => { setLoginRole('driver'); setLoginPhone('9876543210'); setLoginError(''); }}
               className={`py-4 px-3 rounded-2xl border-2 text-center font-bold text-sm transition ${loginRole === 'driver' ? 'border-blue-600 bg-blue-600 text-white shadow-md' : `${bgSub} ${textMuted}`}`}
             >
               <div className="text-2xl mb-1">🚗</div>
@@ -506,7 +507,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => { setLoginRole('owner'); setLoginError(''); }}
+              onClick={() => { setLoginRole('owner'); setLoginPhone('9999999999'); setLoginError(''); }}
               className={`py-4 px-3 rounded-2xl border-2 text-center font-bold text-sm transition ${loginRole === 'owner' ? 'border-blue-600 bg-blue-600 text-white shadow-md' : `${bgSub} ${textMuted}`}`}
             >
               <div className="text-2xl mb-1">🏢</div>
@@ -516,8 +517,22 @@ export default function App() {
 
           <form onSubmit={handleLogin} className="space-y-3">
             <div>
-              <label className={`text-xs font-semibold block mb-1.5 text-center ${textMuted}`}>
-                {loginRole === 'driver' ? '4 இலக்க PIN (எ.கா: 1111)' : '4 இலக்க PIN (எ.கா: 9999)'}
+              <label className={`text-xs font-semibold block mb-1 ${textMuted}`}>
+                {lang === 'ta' ? '📞 மொபைல் எண்' : 'Mobile Number'}
+              </label>
+              <input
+                type="tel"
+                inputMode="numeric"
+                value={loginPhone}
+                onChange={(e) => setLoginPhone(e.target.value)}
+                placeholder="9876543210"
+                className={`w-full px-4 py-3 rounded-2xl border text-base text-center font-semibold focus:outline-none focus:border-blue-500 ${bgInput}`}
+              />
+            </div>
+
+            <div>
+              <label className={`text-xs font-semibold block mb-1 text-center ${textMuted}`}>
+                {loginRole === 'driver' ? '🔒 4 இலக்க PIN (எ.கா: 1111)' : '🔒 4 இலக்க PIN (எ.கா: 9999)'}
               </label>
               <input
                 type="password"
@@ -525,7 +540,7 @@ export default function App() {
                 value={loginPin}
                 onChange={(e) => setLoginPin(e.target.value)}
                 placeholder="••••"
-                className={`w-full px-4 py-3.5 rounded-2xl border text-xl text-center tracking-[0.6em] focus:outline-none focus:border-blue-500 ${bgInput}`}
+                className={`w-full px-4 py-3 rounded-2xl border text-xl text-center tracking-[0.6em] focus:outline-none focus:border-blue-500 ${bgInput}`}
               />
             </div>
 
