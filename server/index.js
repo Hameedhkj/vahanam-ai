@@ -8,7 +8,7 @@ const app = express();
 const PORT = process.env.PORT || 3001;
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '5mb' }));
 
 // SSE Clients for real-time Driver <-> Owner sync
 const sseClients = new Set();
@@ -23,11 +23,12 @@ function getFullState() {
     ORDER BY e.id DESC
     LIMIT 50
   `).all();
+  const trips = db.prepare('SELECT * FROM trips ORDER BY id DESC LIMIT 40').all();
   const alerts = db.prepare('SELECT * FROM alerts WHERE resolved = 0 ORDER BY id ASC').all();
   const activeSos = db.prepare('SELECT * FROM sos_events WHERE active = 1 ORDER BY id DESC').all();
   const activities = db.prepare('SELECT * FROM activities ORDER BY id DESC LIMIT 25').all();
 
-  return { vehicles, drivers, expenses, alerts, activeSos, activities };
+  return { vehicles, drivers, expenses, trips, alerts, activeSos, activities };
 }
 
 function logActivity(message, level = 'info') {
@@ -65,18 +66,27 @@ app.get('/api/state', (req, res) => {
   res.json(getFullState());
 });
 
-// Simple PIN Login (Driver PIN: 1111/2222/3333, Owner PIN: 9999)
+// Phone + PIN / OTP Login (Driver PIN: 1111/2222/3333, Owner PIN: 9999)
 app.post('/api/login', (req, res) => {
-  const { role, pin } = req.body || {};
+  const { role, phone, pin } = req.body || {};
   if (role === 'owner') {
     if (pin === '9999' || !pin) {
       return res.json({ ok: true, role: 'owner', name: 'ராஜேஷ் (உரிமையாளர்)' });
     }
     return res.status(401).json({ ok: false, error: 'தவறான PIN எண் (உரிமையாளர் PIN: 9999)' });
   }
-  const driver = db.prepare('SELECT * FROM drivers WHERE pin = ?').get(pin || '1111');
+
+  let driver = null;
+  if (phone && pin) {
+    driver = db.prepare('SELECT * FROM drivers WHERE phone = ? AND pin = ?').get(phone.trim(), pin.trim());
+  } else if (phone) {
+    driver = db.prepare('SELECT * FROM drivers WHERE phone = ?').get(phone.trim());
+  } else {
+    driver = db.prepare('SELECT * FROM drivers WHERE pin = ?').get((pin || '1111').trim());
+  }
+
   if (!driver) {
-    return res.status(401).json({ ok: false, error: 'தவறான ஓட்டுனர் PIN (எ.கா: 1111)' });
+    return res.status(401).json({ ok: false, error: 'தவறான மொபைல் எண் அல்லது PIN (எ.கா: 1111)' });
   }
   return res.json({ ok: true, role: 'driver', driver });
 });
@@ -107,25 +117,23 @@ app.post('/api/shift/toggle', (req, res) => {
   }
 
   logActivity(
-    isStarting
-      ? `${driver.name} பணியைத் தொடங்கினார்`
-      : `${driver.name} பணியை முடித்தார்`,
+    isStarting ? `${driver.name} பணியைத் தொடங்கினார்` : `${driver.name} பணியை முடித்தார்`,
     'success'
   );
   broadcastState();
   res.json({ ok: true, status: newStatus });
 });
 
-// Add Expense
+// Add Expense (with optional receipt image)
 app.post('/api/expenses', (req, res) => {
-  const { vehicleId = 1, driverName = 'முருகன்', type, amount, note = '' } = req.body || {};
+  const { vehicleId = 1, driverName = 'முருகன்', type, amount, note = '', receiptData = null } = req.body || {};
   const numAmount = Number(amount);
   if (!type || !numAmount || numAmount <= 0) {
     return res.status(400).json({ error: 'சரியான செலவு வகை மற்றும் தொகையை உள்ளிடவும்' });
   }
 
-  db.prepare('INSERT INTO expenses (vehicle_id, driver_name, type, amount, note) VALUES (?, ?, ?, ?, ?)')
-    .run(vehicleId, driverName, type, numAmount, note);
+  db.prepare('INSERT INTO expenses (vehicle_id, driver_name, type, amount, note, receipt_data) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(vehicleId, driverName, type, numAmount, note, receiptData);
 
   if (type === 'எரிபொருள்') {
     db.prepare('UPDATE vehicles SET fuel = MIN(100, fuel + 25) WHERE id = ?').run(vehicleId);
@@ -144,15 +152,67 @@ app.post('/api/vehicles', (req, res) => {
   }
   try {
     db.prepare(`
-      INSERT INTO vehicles (reg, model, type, driver_name, status, speed, fuel, odometer, location, trip, today_revenue)
-      VALUES (?, ?, ?, ?, 'நிறுத்தம்', 0, 80, 10000, ?, 'தயார் நிலையில்', 0)
+      INSERT INTO vehicles (reg, model, type, driver_name, status, speed, fuel, odometer, location, lat, lng, trip, today_revenue)
+      VALUES (?, ?, ?, ?, 'நிறுத்தம்', 0, 80, 10000, ?, 13.0827, 80.2707, 'தயார் நிலையில்', 0)
     `).run(reg.toUpperCase(), model, type, driver_name, location);
     logActivity(`புதிய வாகனம் ${reg.toUpperCase()} (${model}) சேர்க்கப்பட்டது`, 'success');
     broadcastState();
     res.json({ ok: true });
-  } catch (err) {
+  } catch {
     res.status(400).json({ error: 'இந்த வாகன எண் ஏற்கனவே உள்ளது' });
   }
+});
+
+// Add New Driver (Owner)
+app.post('/api/drivers', (req, res) => {
+  const { name, phone, pin = '4444', vehicle_id = 1, monthly_salary = 20000 } = req.body || {};
+  if (!name || !phone) {
+    return res.status(400).json({ error: 'ஓட்டுனர் பெயர் மற்றும் மொபைல் எண் அவசியம்' });
+  }
+  db.prepare(`
+    INSERT INTO drivers (name, phone, pin, vehicle_id, status, trips_today, batta_today, batta_paid, monthly_salary, safety_score)
+    VALUES (?, ?, ?, ?, 'ஓய்வு', 0, 750, 0, ?, 95)
+  `).run(name.trim(), phone.trim(), pin.trim(), Number(vehicle_id), Number(monthly_salary));
+
+  logActivity(`புதிய ஓட்டுனர் ${name.trim()} (PIN: ${pin.trim()}) சேர்க்கப்பட்டார்`, 'success');
+  broadcastState();
+  res.json({ ok: true });
+});
+
+// Create / Assign Trip
+app.post('/api/trips', (req, res) => {
+  const { vehicle_id = 1, route, fare = 0, distance_km = 0 } = req.body || {};
+  if (!route) return res.status(400).json({ error: 'பயண வழித்தடம் (Route) அவசியம்' });
+
+  const v = db.prepare('SELECT * FROM vehicles WHERE id = ?').get(Number(vehicle_id));
+  if (!v) return res.status(404).json({ error: 'வாகனம் கிடைக்கவில்லை' });
+
+  db.prepare(`
+    INSERT INTO trips (vehicle_id, vehicle_reg, driver_name, route, fare, distance_km, status)
+    VALUES (?, ?, ?, ?, ?, ?, 'நடைபெறுகிறது')
+  `).run(v.id, v.reg, v.driver_name, route.trim(), Number(fare), Number(distance_km));
+
+  db.prepare('UPDATE vehicles SET trip = ?, status = ?, speed = 58, today_revenue = today_revenue + ? WHERE id = ?')
+    .run(route.trim(), 'ஓடுகிறது', Number(fare), v.id);
+
+  logActivity(`புதிய டிரிப்: ${v.reg} (${route.trim()}) - ₹${Number(fare).toLocaleString('en-IN')}`, 'info');
+  broadcastState();
+  res.json({ ok: true });
+});
+
+// Complete Trip
+app.post('/api/trips/:id/complete', (req, res) => {
+  const { id } = req.params;
+  const trip = db.prepare('SELECT * FROM trips WHERE id = ?').get(id);
+  if (!trip) return res.status(404).json({ error: 'Trip not found' });
+
+  db.prepare("UPDATE trips SET status = 'முடிந்தது' WHERE id = ?").run(id);
+  db.prepare('UPDATE drivers SET trips_today = trips_today + 1 WHERE name = ?').run(trip.driver_name);
+  db.prepare("UPDATE vehicles SET status = 'நிறுத்தம்', speed = 0, trip = 'டிரிப் முடிந்தது' WHERE id = ?").run(trip.vehicle_id);
+
+  logActivity(`டிரிப் முடிந்தது: ${trip.route} (${trip.driver_name})`, 'success');
+  broadcastState();
+  res.json({ ok: true });
 });
 
 // Simulate GPS / Telemetry step
@@ -164,11 +224,26 @@ app.post('/api/vehicles/:id/telemetry', (req, res) => {
   const newSpeed = v.status === 'ஓடுகிறது' ? Math.max(35, Math.min(82, v.speed + Math.floor(Math.random() * 11) - 5)) : 0;
   const newFuel = v.status === 'ஓடுகிறது' ? Math.max(10, v.fuel - 1) : v.fuel;
   const newOdo = v.status === 'ஓடுகிறது' ? v.odometer + 2 : v.odometer;
+  const newLat = v.status === 'ஓடுகிறது' ? Number((v.lat + (Math.random() - 0.5) * 0.02).toFixed(4)) : v.lat;
+  const newLng = v.status === 'ஓடுகிறது' ? Number((v.lng + (Math.random() - 0.5) * 0.02).toFixed(4)) : v.lng;
 
-  db.prepare('UPDATE vehicles SET speed = ?, fuel = ?, odometer = ? WHERE id = ?')
-    .run(newSpeed, newFuel, newOdo, id);
+  db.prepare('UPDATE vehicles SET speed = ?, fuel = ?, odometer = ?, lat = ?, lng = ? WHERE id = ?')
+    .run(newSpeed, newFuel, newOdo, newLat, newLng, id);
   broadcastState();
-  res.json({ ok: true, speed: newSpeed, fuel: newFuel, odometer: newOdo });
+  res.json({ ok: true, speed: newSpeed, fuel: newFuel, odometer: newOdo, lat: newLat, lng: newLng });
+});
+
+// Add Maintenance Alert
+app.post('/api/alerts', (req, res) => {
+  const { vehicle_reg, title, due_text, level = 'warning' } = req.body || {};
+  if (!vehicle_reg || !title || !due_text) {
+    return res.status(400).json({ error: 'அனைத்து விவரங்களையும் உள்ளிடவும்' });
+  }
+  db.prepare('INSERT INTO alerts (vehicle_reg, title, due_text, level) VALUES (?, ?, ?, ?)')
+    .run(vehicle_reg, title.trim(), due_text.trim(), level);
+  logActivity(`புதிய பராமரிப்பு எச்சரிக்கை: ${title.trim()} (${vehicle_reg})`, 'info');
+  broadcastState();
+  res.json({ ok: true });
 });
 
 // Remind or Resolve Alert
@@ -269,7 +344,7 @@ app.post('/api/voice-command', (req, res) => {
   }
 
   if (cmd.includes('வேலை') || cmd.includes('பணி') || cmd.toLowerCase().includes('shift')) {
-    const driver = db.prepare('SELECT * FROM drivers WHERE id = 1').get();
+    const driver = db.prepare('SELECT * FROM drivers WHERE name = ?').get(driverName) || db.prepare('SELECT * FROM drivers WHERE id = 1').get();
     return res.json({
       ok: true,
       action: 'status_info',

@@ -48,6 +48,19 @@ db.exec(`
     type TEXT NOT NULL,
     amount INTEGER NOT NULL,
     note TEXT,
+    receipt_data TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+  );
+
+  CREATE TABLE IF NOT EXISTS trips (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    vehicle_id INTEGER NOT NULL,
+    vehicle_reg TEXT NOT NULL,
+    driver_name TEXT NOT NULL,
+    route TEXT NOT NULL,
+    fare INTEGER NOT NULL DEFAULT 0,
+    distance_km INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'நடைபெறுகிறது',
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
 
@@ -78,6 +91,13 @@ db.exec(`
     created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
   );
 `);
+
+// Safe migration for existing DBs without receipt_data column
+try {
+  db.exec('ALTER TABLE expenses ADD COLUMN receipt_data TEXT;');
+} catch {
+  // Column already exists
+}
 
 // Seed initial data if empty
 const vehicleCount = db.prepare('SELECT COUNT(*) AS cnt FROM vehicles').get().cnt;
@@ -121,6 +141,17 @@ if (vehicleCount === 0) {
   insertActivity.run('முருகன் காலைப் பணியைத் தொடங்கினார் (TN 01 AB 4521)', 'success');
   insertActivity.run('முருகன் ₹2,500 எரிபொருள் செலவு பதிவு செய்தார்', 'info');
   insertActivity.run('முருகன் ₹240 டோல் செலவு பதிவு செய்தார்', 'info');
+}
+
+const tripCount = db.prepare('SELECT COUNT(*) AS cnt FROM trips').get().cnt;
+if (tripCount === 0) {
+  const insertTrip = db.prepare(`
+    INSERT INTO trips (vehicle_id, vehicle_reg, driver_name, route, fare, distance_km, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+  insertTrip.run(1, 'TN 01 AB 4521', 'முருகன்', 'சென்னை → திருச்சி', 6800, 330, 'நடைபெறுகிறது');
+  insertTrip.run(1, 'TN 01 AB 4521', 'முருகன்', 'சென்னை → புதுச்சேரி', 3200, 155, 'முடிந்தது');
+  insertTrip.run(2, 'TN 09 CD 8832', 'கார்த்திக்', 'அம்பத்தூர் → ஓசூர்', 4200, 295, 'நடைபெறுகிறது');
 }
 
 module.exports = db;
