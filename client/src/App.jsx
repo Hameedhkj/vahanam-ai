@@ -17,9 +17,11 @@ import {
   Camera,
   Download,
   Printer,
-  Bell
+  Bell,
+  Search
 } from 'lucide-react';
 import { loadLocalState, saveLocalState, apiRequest } from './api';
+import { lookupVehicle, lookupLicense } from './rtoLookup';
 import LiveMap from './LiveMap';
 
 export default function App() {
@@ -72,6 +74,11 @@ export default function App() {
 
   const [selectedDriverDetail, setSelectedDriverDetail] = useState(null);
   const [showVehicleOwnerModal, setShowVehicleOwnerModal] = useState(false);
+
+  const [lookupOpen, setLookupOpen] = useState(false);
+  const [lookupType, setLookupType] = useState('vehicle');
+  const [lookupQuery, setLookupQuery] = useState('');
+  const [lookupResult, setLookupResult] = useState(null);
 
   const [toast, setToast] = useState('');
 
@@ -603,6 +610,13 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => { setLookupResult(null); setLookupOpen(true); }}
+              className="p-2 rounded-xl bg-white/20 hover:bg-white/30"
+              title="வண்டி / லைசென்ஸ் தேடல்"
+            >
+              <Search className="w-4 h-4" />
+            </button>
             <button
               onClick={() => setSessionRole(sessionRole === 'driver' ? 'owner' : 'driver')}
               className="px-2.5 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 text-xs font-bold"
@@ -1167,6 +1181,81 @@ export default function App() {
                 <a href={`tel:${(data.owner && data.owner.phone) || '9999999999'}`} className="px-3 py-2 rounded-xl bg-emerald-600 text-white font-bold">📞 உரிமையாளரை அழை</a>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Vehicle & Driving License Lookup Modal */}
+      {lookupOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className={`w-full max-w-sm rounded-3xl border p-5 space-y-3 ${bgCard}`}>
+            <div className="flex justify-between items-center">
+              <h3 className="text-base font-bold">🔍 வண்டி &amp; லைசென்ஸ் தேடல்</h3>
+              <button onClick={() => setLookupOpen(false)} className={`text-xs px-2.5 py-1 rounded-lg border ${bgSub}`}>மூடு</button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={() => { setLookupType('vehicle'); setLookupResult(null); setLookupQuery(''); }}
+                className={`py-2 rounded-xl text-xs font-bold border ${lookupType === 'vehicle' ? 'bg-blue-600 text-white border-blue-600' : bgSub}`}
+              >
+                🚗 வாகன எண்
+              </button>
+              <button
+                onClick={() => { setLookupType('license'); setLookupResult(null); setLookupQuery(''); }}
+                className={`py-2 rounded-xl text-xs font-bold border ${lookupType === 'license' ? 'bg-blue-600 text-white border-blue-600' : bgSub}`}
+              >
+                🪪 லைசென்ஸ் எண்
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setLookupResult(
+                  lookupType === 'vehicle'
+                    ? lookupVehicle(lookupQuery, data.vehicles)
+                    : lookupLicense(lookupQuery, data.drivers)
+                );
+              }}
+              className="flex gap-2"
+            >
+              <input
+                type="text"
+                value={lookupQuery}
+                onChange={(e) => setLookupQuery(e.target.value)}
+                placeholder={lookupType === 'vehicle' ? 'TN 01 AB 4521' : 'TN01 20180045123'}
+                className={`flex-1 px-3 py-2.5 rounded-xl border text-xs font-bold uppercase ${bgInput}`}
+              />
+              <button type="submit" className="px-4 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold">தேடு</button>
+            </form>
+
+            {lookupResult && lookupType === 'vehicle' && (
+              <div className={`p-3.5 rounded-2xl border border-blue-500/40 space-y-1.5 text-xs ${bgSub}`}>
+                <div className="flex justify-between items-center">
+                  <span className="text-sm font-bold text-blue-600">🚗 {lookupResult.reg}</span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 font-bold">{lookupResult.rcStatus}</span>
+                </div>
+                <div><strong>மாடல்:</strong> {lookupResult.model} ({lookupResult.type})</div>
+                <div><strong>எரிபொருள்:</strong> {lookupResult.fuelType}</div>
+                <div><strong>RTO:</strong> {lookupResult.rto}</div>
+                <div><strong>ஓட்டுநர்:</strong> {lookupResult.driver} • {lookupResult.loc}</div>
+                <div><strong>இன்சூரன்ஸ்:</strong> {lookupResult.insurance} | <strong>FC:</strong> {lookupResult.fc}</div>
+              </div>
+            )}
+
+            {lookupResult && lookupType === 'license' && (
+              <div className={`p-3.5 rounded-2xl border border-blue-500/40 space-y-1.5 text-xs ${bgSub}`}>
+                <div className="flex justify-between items-center">
+                  <span className="text-sm font-bold text-blue-600">🪪 {lookupResult.name}</span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 font-bold">{lookupResult.status}</span>
+                </div>
+                <div><strong>லைசென்ஸ்:</strong> {lookupResult.license}</div>
+                <div><strong>வகுப்பு:</strong> {lookupResult.vehClass}</div>
+                <div><strong>RTO:</strong> {lookupResult.rto}</div>
+                <div><strong>காலாவதி:</strong> {lookupResult.licenseExp} • 🩸 {lookupResult.blood}</div>
+                <div><strong>மொபைல்:</strong> {lookupResult.phone}</div>
+                <div><strong>முகவரி:</strong> {lookupResult.address}</div>
+              </div>
+            )}
           </div>
         </div>
       )}
