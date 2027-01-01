@@ -70,6 +70,9 @@ export default function App() {
   const [tripRoute, setTripRoute] = useState('');
   const [tripFare, setTripFare] = useState('');
 
+  const [selectedDriverDetail, setSelectedDriverDetail] = useState(null);
+  const [showVehicleOwnerModal, setShowVehicleOwnerModal] = useState(false);
+
   const [toast, setToast] = useState('');
 
   function showToast(msg) {
@@ -676,6 +679,18 @@ export default function App() {
                     )}
                   </div>
 
+                  {/* Vehicle & Owner Info Bar for Driver */}
+                  <div
+                    onClick={() => setShowVehicleOwnerModal(true)}
+                    className={`p-3.5 rounded-2xl border border-blue-500/40 cursor-pointer flex items-center justify-between ${bgSub}`}
+                  >
+                    <div>
+                      <div className="text-sm font-bold">🚗 {currentVehicle.reg} ({currentVehicle.model})</div>
+                      <div className={`text-xs ${textMuted}`}>🏢 உரிமையாளர்: {(data.owner && data.owner.name) || 'ராஜேஷ்'} • 📞 {(data.owner && data.owner.phone) || '9999999999'}</div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-xl bg-blue-600/15 text-blue-600 text-xs font-bold">விவரம்</span>
+                  </div>
+
                   {/* 2. Big 2x2 Action Grid */}
                   <div className="grid grid-cols-2 gap-3">
                     <button onClick={() => setDriverTab('expense')} className={`p-5 rounded-2xl border text-center space-y-2 hover:border-blue-500 transition ${bgSub}`}>
@@ -948,13 +963,21 @@ export default function App() {
                       </div>
                       <div className="flex items-center justify-between pt-2 border-t border-slate-500/20 text-sm">
                         <span>பேட்டா: <strong>₹{d.batta_today}</strong></span>
-                        <button
-                          onClick={() => handlePayDriver(d.id)}
-                          disabled={d.batta_paid === 1}
-                          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold ${d.batta_paid ? 'bg-emerald-500/15 text-emerald-600' : 'bg-blue-600 text-white'}`}
-                        >
-                          {d.batta_paid ? 'வழங்கப்பட்டது ✓' : 'அனுப்பு'}
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => setSelectedDriverDetail(d)}
+                            className={`px-3 py-1.5 rounded-xl border text-xs font-bold ${bgInput}`}
+                          >
+                            👁️ முழு விவரம்
+                          </button>
+                          <button
+                            onClick={() => handlePayDriver(d.id)}
+                            disabled={d.batta_paid === 1}
+                            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold ${d.batta_paid ? 'bg-emerald-500/15 text-emerald-600' : 'bg-blue-600 text-white'}`}
+                          >
+                            {d.batta_paid ? 'வழங்கப்பட்டது ✓' : 'அனுப்பு'}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -1086,6 +1109,65 @@ export default function App() {
             <input type="number" required value={tripFare} onChange={(e) => setTripFare(e.target.value)} placeholder="வாடகை (₹)" className={`w-full px-3 py-2.5 rounded-xl border text-sm ${bgInput}`} />
             <button type="submit" className="w-full py-3 rounded-xl bg-emerald-600 text-white font-bold text-sm">தொடங்கு</button>
           </form>
+        </div>
+      )}
+
+      {/* Owner View: Driver Full Details Modal */}
+      {selectedDriverDetail && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className={`w-full max-w-sm rounded-3xl border p-5 space-y-3 ${bgCard}`}>
+            <div className="flex justify-between items-center">
+              <h3 className="text-base font-bold">👤 ஓட்டுநர் முழு விவரம்</h3>
+              <button onClick={() => setSelectedDriverDetail(null)} className={`text-xs px-2.5 py-1 rounded-lg border ${bgSub}`}>மூடு</button>
+            </div>
+            <div className={`p-3.5 rounded-2xl border flex items-center justify-between ${bgSub}`}>
+              <div>
+                <div className="text-base font-bold">{selectedDriverDetail.name}</div>
+                <div className={`text-xs ${textMuted}`}>📞 {selectedDriverDetail.phone} • PIN: {selectedDriverDetail.pin}</div>
+              </div>
+              <a href={`tel:${selectedDriverDetail.phone}`} className="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">📞 அழை</a>
+            </div>
+            <div className={`p-3.5 rounded-2xl border space-y-1.5 text-xs ${bgSub}`}>
+              <div>🪪 <strong>உரிம எண் (License):</strong> {selectedDriverDetail.license || 'TN01 20180045123'}</div>
+              <div>📅 <strong>உரிமம் காலாவதி:</strong> {selectedDriverDetail.license_exp || '12-Jun-2032'}</div>
+              <div>🏠 <strong>முகவரி:</strong> {selectedDriverDetail.address || 'சென்னை, தமிழ்நாடு'}</div>
+              <div>🆘 <strong>அவசரத் தொடர்பு:</strong> {selectedDriverDetail.emergency || '-'}</div>
+            </div>
+            <div className={`p-3.5 rounded-2xl border space-y-1.5 text-xs ${bgSub}`}>
+              <div>🚗 <strong>வண்டி:</strong> {(data.vehicles.find((v) => v.id === selectedDriverDetail.vehicle_id) || currentVehicle).reg}</div>
+              <div>💰 <strong>மாத சம்பளம்:</strong> ₹{(selectedDriverDetail.monthly_salary || 20000).toLocaleString('en-IN')} • பேட்டா: ₹{selectedDriverDetail.batta_today}</div>
+              <div>⭐ <strong>பாதுகாப்பு மதிப்பெண்:</strong> {selectedDriverDetail.safety_score || 95} / 100</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Driver View: Vehicle & Owner Info Modal */}
+      {showVehicleOwnerModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className={`w-full max-w-sm rounded-3xl border p-5 space-y-3 ${bgCard}`}>
+            <div className="flex justify-between items-center">
+              <h3 className="text-base font-bold">🚗 வண்டி &amp; 🏢 உரிமையாளர்</h3>
+              <button onClick={() => setShowVehicleOwnerModal(false)} className={`text-xs px-2.5 py-1 rounded-lg border ${bgSub}`}>மூடு</button>
+            </div>
+            <div className={`p-3.5 rounded-2xl border space-y-1.5 text-xs ${bgSub}`}>
+              <div className="font-bold text-blue-600 text-sm">🚗 வாகன விவரம்</div>
+              <div><strong>வண்டி எண்:</strong> {currentVehicle.reg} ({currentVehicle.model})</div>
+              <div><strong>வகை:</strong> {currentVehicle.type || 'வாகனம்'} • ⛽ எரிபொருள்: {currentVehicle.fuel}%</div>
+              <div><strong>ஓடோமீட்டர்:</strong> {(currentVehicle.odometer || 48210).toLocaleString('en-IN')} கி.மீ</div>
+              <div><strong>இன்சூரன்ஸ்:</strong> {currentVehicle.insurance || '15-Aug-2027'} | <strong>FC:</strong> {currentVehicle.fc || '10-Dec-2027'}</div>
+            </div>
+            <div className={`p-3.5 rounded-2xl border space-y-2 text-xs ${bgSub}`}>
+              <div className="font-bold text-blue-600 text-sm">🏢 உரிமையாளர் தகவல்</div>
+              <div><strong>பெயர்:</strong> {(data.owner && data.owner.name) || 'ராஜேஷ்'}</div>
+              <div><strong>நிறுவனம்:</strong> {(data.owner && data.owner.company) || 'ஸ்ரீ முருகன் டிராவல்ஸ்'}</div>
+              <div><strong>ஊர்:</strong> {(data.owner && data.owner.city) || 'சென்னை, தமிழ்நாடு'}</div>
+              <div className="flex items-center justify-between pt-1">
+                <span>📞 <strong>{(data.owner && data.owner.phone) || '9999999999'}</strong></span>
+                <a href={`tel:${(data.owner && data.owner.phone) || '9999999999'}`} className="px-3 py-2 rounded-xl bg-emerald-600 text-white font-bold">📞 உரிமையாளரை அழை</a>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>
